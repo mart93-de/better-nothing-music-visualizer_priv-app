@@ -69,6 +69,10 @@ jobs:
           # Derive numeric versionCode (e.g. 4.4 -> 40400, 4.3.1 -> 40301)
           VERSION_CODE="$(echo "$VERSION_NAME" | tr -cd '0-9.' | awk -F. '{printf "%d%02d%02d", $1+0, $2+0, $3+0}')"
 
+          # Export for later steps (Generate update.json)
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+
           PROP="$STAGE/module.prop"
           sed -i "s/^version=.*/version=${VERSION_NAME}/" "$PROP"
           sed -i "s/^versionCode=.*/versionCode=${VERSION_CODE}/" "$PROP"
@@ -89,21 +93,27 @@ jobs:
           echo "zip_name=${ZIP_NAME}" >> "$GITHUB_ENV"
           ls -lh "${ZIP_NAME}"
 
-      - name: Upload zip to GitHub Release
+      - name: Generate update.json
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+          ZIP_NAME: ${{ env.zip_name }}
+        run: |
+          cat <<EOF > update.json
+          {
+            "version": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/${ZIP_NAME}",
+            "changelog": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          }
+          EOF
+          cat update.json
+
+      - name: Upload zip and update.json to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
           ZIP_NAME: ${{ env.zip_name }}
         run: |
-          gh release upload "$TAG" "${ZIP_NAME}" --clobber
-
-- name: Generate update.json
-     run: |
-       cat <<EOF > update.json
-       {
-         "version": "${VERSION_NAME}",
-         "versionCode": ${VERSION_CODE},
-         "zipUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/BNMV-root-module-${TAG}.zip",
-         "changelog": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
-       }
-       EOF
+          gh release upload "$TAG" "${ZIP_NAME}" update.json --clobber
